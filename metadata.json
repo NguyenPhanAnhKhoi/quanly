@@ -1,0 +1,6 @@
+{
+  "name": "AI Project Hub",
+  "description": "Nền tảng quản lý dự án phần mềm thông minh tích hợp AI Gemini, trung tâm ghi chú thông minh Smart Notes và chuyển đổi ghi chú thành tài liệu chuyên nghiệp bằng tiếng Việt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

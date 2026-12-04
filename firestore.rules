@@ -1,0 +1,557 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalId(id) {
+      return id is string && (id == '' || (id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$')));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen;
+    }
+
+    function projectDoc(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId));
+    }
+
+    function projectExists(projectId) {
+      return isValidId(projectId) && exists(/databases/$(database)/documents/projects/$(projectId));
+    }
+
+    function isProjectMemberByData(projData) {
+      return isSignedIn() && (request.auth.uid in projData.memberUids);
+    }
+
+    function getProjectRole(projData) {
+      return projData.memberRoles[request.auth.uid];
+    }
+
+    function isProjectAdminByData(projData) {
+      return isProjectMemberByData(projData)
+        && (getProjectRole(projData) == 'owner' || getProjectRole(projData) == 'admin');
+    }
+
+    function isProjectWriterByData(projData) {
+      return isProjectMemberByData(projData)
+        && (getProjectRole(projData) == 'owner' || getProjectRole(projData) == 'admin' || getProjectRole(projData) == 'member');
+    }
+
+    function canWriteProject(projectId) {
+      return projectExists(projectId) && isProjectWriterByData(projectDoc(projectId).data);
+    }
+
+    function canAdminProject(projectId) {
+      return projectExists(projectId) && isProjectAdminByData(projectDoc(projectId).data);
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'theme', 'dashboardWidgets', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'theme', 'dashboardWidgets', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (data.theme == 'light' || data.theme == 'dark')
+        && isBoundedStringList(data.dashboardWidgets, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['name', 'description', 'objectives', 'scope', 'startDate', 'endDate', 'status', 'ownerId', 'memberUids', 'memberRoles', 'memberDirectory', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'description', 'objectives', 'scope', 'startDate', 'endDate', 'status', 'ownerId', 'memberUids', 'memberRoles', 'memberDirectory', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.description is string && data.description.size() <= 4000
+        && data.objectives is string && data.objectives.size() <= 4000
+        && data.scope is string && data.scope.size() <= 4000
+        && data.startDate is string && data.startDate.size() <= 32
+        && data.endDate is string && data.endDate.size() <= 32
+        && data.status in ['planning', 'active', 'on_hold', 'completed', 'archived']
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.memberUids, 50)
+        && (data.ownerId in data.memberUids)
+        && data.memberRoles is map
+        && data.memberRoles[data.ownerId] == 'owner'
+        && data.memberDirectory is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMilestone(data) {
+      return data.keys().hasAll(['projectId', 'title', 'description', 'order', 'startDate', 'endDate', 'status', 'ownerId', 'memberUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'title', 'description', 'order', 'startDate', 'endDate', 'status', 'ownerId', 'memberUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.projectId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.description is string && data.description.size() <= 2000
+        && data.order is int && data.order >= 0 && data.order <= 500
+        && data.startDate is string && data.startDate.size() <= 32
+        && data.endDate is string && data.endDate.size() <= 32
+        && data.status in ['planned', 'active', 'completed', 'delayed']
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.memberUids, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['projectId', 'projectName', 'milestoneId', 'title', 'description', 'assigneeName', 'assigneeId', 'priority', 'startDate', 'dueDate', 'status', 'attachments', 'notes', 'sourceNoteId', 'ownerId', 'memberUids', 'completedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'projectName', 'milestoneId', 'title', 'description', 'assigneeName', 'assigneeId', 'priority', 'startDate', 'dueDate', 'status', 'attachments', 'notes', 'sourceNoteId', 'ownerId', 'memberUids', 'completedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.projectId)
+        && data.projectName is string && data.projectName.size() <= 160
+        && isOptionalId(data.milestoneId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 5000
+        && data.assigneeName is string && data.assigneeName.size() <= 120
+        && isOptionalId(data.assigneeId)
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.startDate is string && data.startDate.size() <= 32
+        && data.dueDate is string && data.dueDate.size() <= 32
+        && data.status in ['TODO', 'IN PROGRESS', 'REVIEW', 'DONE']
+        && isBoundedList(data.attachments, 10)
+        && data.notes is string && data.notes.size() <= 4000
+        && isOptionalId(data.sourceNoteId)
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.memberUids, 50)
+        && data.completedAt is string && data.completedAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSmartNote(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'folder', 'title', 'rawContent', 'tags', 'attachments', 'isPinned', 'latestAnalysisId', 'memberUids', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'folder', 'title', 'rawContent', 'tags', 'attachments', 'isPinned', 'latestAnalysisId', 'memberUids', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isOptionalId(data.projectId)
+        && data.folder in ['personal', 'meeting', 'project', 'idea', 'action_required', 'archived']
+        && data.title is string && data.title.size() <= 200
+        && data.rawContent is string && data.rawContent.size() <= 50000
+        && isBoundedStringList(data.tags, 15)
+        && isBoundedList(data.attachments, 10)
+        && data.isPinned is bool
+        && isOptionalId(data.latestAnalysisId)
+        && isBoundedStringList(data.memberUids, 50)
+        && (data.ownerId in data.memberUids)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNoteAnalysis(data) {
+      return data.keys().hasAll(['noteId', 'ownerId', 'projectId', 'memberUids', 'noteContentHash', 'summary', 'detectedTopics', 'actionItems', 'keyInfo', 'decisions', 'issues', 'ideas', 'deadlines', 'assignees', 'followUps', 'unclearItems', 'missingInfo', 'createdAt'])
+        && data.keys().hasOnly(['noteId', 'ownerId', 'projectId', 'memberUids', 'noteContentHash', 'summary', 'detectedTopics', 'actionItems', 'keyInfo', 'decisions', 'issues', 'ideas', 'deadlines', 'assignees', 'followUps', 'unclearItems', 'missingInfo', 'createdAt'])
+        && isValidId(data.noteId)
+        && isValidId(data.ownerId)
+        && isOptionalId(data.projectId)
+        && isBoundedStringList(data.memberUids, 50)
+        && (data.ownerId in data.memberUids)
+        && data.noteContentHash is string && data.noteContentHash.size() <= 128
+        && data.summary is string && data.summary.size() <= 4000
+        && isBoundedStringList(data.detectedTopics, 15)
+        && isBoundedList(data.actionItems, 30)
+        && isBoundedStringList(data.keyInfo, 30)
+        && isBoundedStringList(data.decisions, 20)
+        && isBoundedStringList(data.issues, 20)
+        && isBoundedStringList(data.ideas, 20)
+        && isBoundedList(data.deadlines, 20)
+        && isBoundedStringList(data.assignees, 20)
+        && isBoundedStringList(data.followUps, 20)
+        && isBoundedStringList(data.unclearItems, 20)
+        && isBoundedStringList(data.missingInfo, 20)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll(['title', 'projectId', 'ownerId', 'accessLevel', 'allowedUids', 'docType', 'sourceType', 'sourceNoteIds', 'generationConfig', 'currentVersion', 'contentMarkdown', 'structuredTables', 'aiSummary', 'aiExtractedInfo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'projectId', 'ownerId', 'accessLevel', 'allowedUids', 'docType', 'sourceType', 'sourceNoteIds', 'generationConfig', 'currentVersion', 'contentMarkdown', 'structuredTables', 'aiSummary', 'aiExtractedInfo', 'fileAttachment', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && isOptionalId(data.projectId)
+        && isValidId(data.ownerId)
+        && data.accessLevel in ['private', 'project', 'restricted']
+        && isBoundedStringList(data.allowedUids, 50)
+        && (data.ownerId in data.allowedUids)
+        && data.docType is string && data.docType.size() >= 1 && data.docType.size() <= 80
+        && data.sourceType in ['uploaded', 'ai_from_notes', 'manual']
+        && isBoundedStringList(data.sourceNoteIds, 30)
+        && data.generationConfig is map
+        && data.currentVersion is int && data.currentVersion >= 1 && data.currentVersion <= 1000
+        && data.contentMarkdown is string && data.contentMarkdown.size() <= 100000
+        && isBoundedList(data.structuredTables, 10)
+        && data.aiSummary is string && data.aiSummary.size() <= 4000
+        && data.aiExtractedInfo is string && data.aiExtractedInfo.size() <= 8000
+        && (!('fileAttachment' in data) || data.fileAttachment is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocVersion(data, docId) {
+      return data.keys().hasAll(['docId', 'ownerId', 'allowedUids', 'versionNumber', 'contentMarkdown', 'structuredTables', 'changeInstruction', 'editorType', 'createdAt'])
+        && data.keys().hasOnly(['docId', 'ownerId', 'allowedUids', 'versionNumber', 'contentMarkdown', 'structuredTables', 'changeInstruction', 'editorType', 'createdAt'])
+        && data.docId == docId
+        && isValidId(data.ownerId)
+        && isBoundedStringList(data.allowedUids, 50)
+        && (data.ownerId in data.allowedUids)
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000
+        && data.contentMarkdown is string && data.contentMarkdown.size() <= 100000
+        && isBoundedList(data.structuredTables, 10)
+        && data.changeInstruction is string && data.changeInstruction.size() <= 1000
+        && data.editorType in ['user', 'ai_assisted']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['ownerId', 'projectId', 'memberUids', 'title', 'periodType', 'startDate', 'endDate', 'factualData', 'aiAnalysis', 'aiRecommendations', 'unverifiedItems', 'sourceRefs', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'projectId', 'memberUids', 'title', 'periodType', 'startDate', 'endDate', 'factualData', 'aiAnalysis', 'aiRecommendations', 'unverifiedItems', 'sourceRefs', 'createdAt'])
+        && isValidId(data.ownerId)
+        && isOptionalId(data.projectId)
+        && isBoundedStringList(data.memberUids, 50)
+        && (data.ownerId in data.memberUids)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.periodType in ['daily', 'weekly', 'monthly', 'summary']
+        && data.startDate is string && data.startDate.size() <= 32
+        && data.endDate is string && data.endDate.size() <= 32
+        && data.factualData is string && data.factualData.size() <= 30000
+        && data.aiAnalysis is string && data.aiAnalysis.size() <= 20000
+        && data.aiRecommendations is string && data.aiRecommendations.size() <= 20000
+        && data.unverifiedItems is string && data.unverifiedItems.size() <= 10000
+        && isBoundedStringList(data.sourceRefs, 30)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['projectId', 'actorId', 'actorName', 'actionType', 'targetType', 'targetTitle', 'memberUids', 'createdAt'])
+        && data.keys().hasOnly(['projectId', 'actorId', 'actorName', 'actionType', 'targetType', 'targetTitle', 'memberUids', 'createdAt'])
+        && isValidId(data.projectId)
+        && data.actorId == request.auth.uid
+        && data.actorName is string && data.actorName.size() <= 120
+        && data.actionType is string && data.actionType.size() <= 64
+        && data.targetType is string && data.targetType.size() <= 64
+        && data.targetTitle is string && data.targetTitle.size() <= 240
+        && isBoundedStringList(data.memberUids, 50)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'projectId', 'type', 'title', 'message', 'targetTab', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'projectId', 'type', 'title', 'message', 'targetTab', 'isRead', 'createdAt'])
+        && data.userId == request.auth.uid
+        && isOptionalId(data.projectId)
+        && data.type in ['deadline_soon', 'overdue', 'task_assigned', 'milestone', 'system']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.message is string && data.message.size() <= 1000
+        && data.targetTab is string && data.targetTab.size() <= 64
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAiConversation(data) {
+      return data.keys().hasAll(['userId', 'projectId', 'title', 'messages', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'projectId', 'title', 'messages', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isOptionalId(data.projectId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isBoundedList(data.messages, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+
+    // Connection check document (read-only ping)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // 1. Users (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'theme', 'dashboardWidgets', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Projects
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isProjectAdminByData(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'objectives', 'scope', 'startDate', 'endDate', 'status', 'updatedAt']))
+          ||
+          (isProjectAdminByData(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberRoles', 'memberDirectory', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 3. Milestones (Roadmap Phases)
+    match /milestones/{milestoneId} {
+      allow get: if isSignedIn() && isValidId(milestoneId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isVerifiedUser()
+        && isValidId(milestoneId)
+        && isValidMilestone(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteProject(incoming().projectId);
+      allow update: if isVerifiedUser()
+        && isValidId(milestoneId)
+        && isValidMilestone(incoming())
+        && incoming().projectId == existing().projectId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && canWriteProject(existing().projectId)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'order', 'startDate', 'endDate', 'status', 'updatedAt'])
+          ||
+          (canAdminProject(existing().projectId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(milestoneId) && canAdminProject(existing().projectId);
+    }
+
+    // 4. Tasks
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isVerifiedUser()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && canWriteProject(incoming().projectId);
+      allow update: if isVerifiedUser()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().projectId == existing().projectId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && canWriteProject(existing().projectId)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectName', 'milestoneId', 'title', 'description', 'assigneeName', 'assigneeId', 'priority', 'startDate', 'dueDate', 'status', 'attachments', 'notes', 'completedAt', 'updatedAt'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'updatedAt'])
+          ||
+          (canAdminProject(existing().projectId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(taskId)
+        && (existing().ownerId == request.auth.uid || canAdminProject(existing().projectId));
+    }
+
+    // 5. Smart Notes (Core Feature)
+    match /smartNotes/{noteId} {
+      allow get: if isSignedIn() && isValidId(noteId) && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberUids));
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberUids));
+      allow create: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidSmartNote(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().projectId == '' || canWriteProject(incoming().projectId));
+      allow update: if isVerifiedUser()
+        && isValidId(noteId)
+        && isValidSmartNote(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().projectId == '' || canWriteProject(incoming().projectId))
+        && (existing().ownerId == request.auth.uid || (existing().projectId != '' && canWriteProject(existing().projectId)))
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectId', 'folder', 'title', 'rawContent', 'tags', 'attachments', 'isPinned', 'memberUids', 'updatedAt'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['latestAnalysisId', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(noteId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. Note Analyses (AI 8-Category Extraction Cache)
+    match /noteAnalyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberUids));
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberUids));
+      allow create: if isVerifiedUser()
+        && isValidId(analysisId)
+        && isValidNoteAnalysis(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/smartNotes/$(incoming().noteId));
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(analysisId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 7. Documents (Vault + Notes-to-Document Output)
+    match /documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (existing().ownerId == request.auth.uid || (existing().accessLevel != 'private' && (request.auth.uid in existing().allowedUids)));
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().allowedUids));
+      allow create: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().projectId == '' || canWriteProject(incoming().projectId));
+      allow update: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().projectId == '' || canWriteProject(incoming().projectId))
+        && (existing().ownerId == request.auth.uid || (existing().projectId != '' && canWriteProject(existing().projectId)))
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'contentMarkdown', 'structuredTables', 'currentVersion', 'docType', 'updatedAt'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['aiSummary', 'aiExtractedInfo', 'updatedAt'])
+          ||
+          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['accessLevel', 'allowedUids', 'projectId', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(docId) && existing().ownerId == request.auth.uid;
+
+      // 7b. Immutable Document Versions
+      match /versions/{versionId} {
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(versionId)
+          && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().allowedUids));
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().allowedUids));
+        allow create: if isVerifiedUser()
+          && isValidId(docId) && isValidId(versionId)
+          && isValidDocVersion(incoming(), docId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/documents/$(docId));
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(docId) && isValidId(versionId) && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // 8. Reports (4-Layer Multi-Source Reports)
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberUids));
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || (request.auth.uid in existing().memberUids));
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().projectId == '' || canWriteProject(incoming().projectId));
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(reportId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 9. Activities (Append-Only Project Log)
+    match /activities/{activityId} {
+      allow get: if isSignedIn() && isValidId(activityId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isVerifiedUser()
+        && isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().createdAt == request.time
+        && canWriteProject(incoming().projectId);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 10. Notifications
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isVerifiedUser() && isValidId(notifId) && existing().userId == request.auth.uid;
+    }
+
+    // 11. AI Conversations
+    match /aiConversations/{convId} {
+      allow get: if isSignedIn() && isValidId(convId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(convId)
+        && isValidAiConversation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(convId)
+        && isValidAiConversation(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'messages', 'projectId', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(convId) && existing().userId == request.auth.uid;
+    }
+  }
+}

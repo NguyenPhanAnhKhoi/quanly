@@ -1,0 +1,291 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Hồ sơ cá nhân và cấu hình giao diện/dashboard riêng tư của người dùng",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "dashboardWidgets": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "theme", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Không gian dự án phần mềm gồm mục tiêu, phạm vi, thành viên và phân quyền",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "objectives": { "type": "string", "maxLength": 4000 },
+        "scope": { "type": "string", "maxLength": 4000 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["planning", "active", "on_hold", "completed", "archived"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "memberRoles": { "type": "object" },
+        "memberDirectory": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "status", "ownerId", "memberUids", "memberRoles", "createdAt", "updatedAt"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Giai đoạn trong lộ trình phát triển của dự án",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "order": { "type": "integer" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["planned", "active", "completed", "delayed"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "title", "order", "status", "ownerId", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Nhiệm vụ dự án với 4 trạng thái chuẩn và 4 chế độ xem",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "maxLength": 160 },
+        "milestoneId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["TODO", "IN PROGRESS", "REVIEW", "DONE"] },
+        "attachments": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "sourceNoteId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUids": { "type": "array" },
+        "completedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "title", "priority", "status", "ownerId", "memberUids", "createdAt", "updatedAt"]
+    },
+    "SmartNote": {
+      "title": "SmartNote",
+      "description": "Ghi chú thông minh tự do không cấu trúc, hỗ trợ lưu bản nháp, đính kèm và liên kết phân tích AI",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "folder": { "type": "string", "enum": ["personal", "meeting", "project", "idea", "action_required", "archived"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "rawContent": { "type": "string", "maxLength": 50000 },
+        "tags": { "type": "array" },
+        "attachments": { "type": "array" },
+        "isPinned": { "type": "boolean" },
+        "latestAnalysisId": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "folder", "title", "rawContent", "tags", "attachments", "isPinned", "memberUids", "createdAt", "updatedAt"]
+    },
+    "NoteAnalysis": {
+      "title": "NoteAnalysis",
+      "description": "Kết quả phân tích 8 nhóm thông tin và mục chưa rõ/còn thiếu từ Smart Note bằng AI Gemini",
+      "type": "object",
+      "properties": {
+        "noteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "noteContentHash": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "detectedTopics": { "type": "array" },
+        "actionItems": { "type": "array" },
+        "keyInfo": { "type": "array" },
+        "decisions": { "type": "array" },
+        "issues": { "type": "array" },
+        "ideas": { "type": "array" },
+        "deadlines": { "type": "array" },
+        "assignees": { "type": "array" },
+        "followUps": { "type": "array" },
+        "unclearItems": { "type": "array" },
+        "missingInfo": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noteId", "ownerId", "memberUids", "summary", "createdAt"]
+    },
+    "DocumentRecord": {
+      "title": "DocumentRecord",
+      "description": "Kho tài liệu tập trung và tài liệu chuyên nghiệp chuyển đổi từ Smart Notes",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accessLevel": { "type": "string", "enum": ["private", "project", "restricted"] },
+        "allowedUids": { "type": "array" },
+        "docType": { "type": "string", "maxLength": 80 },
+        "sourceType": { "type": "string", "enum": ["uploaded", "ai_from_notes", "manual"] },
+        "sourceNoteIds": { "type": "array" },
+        "generationConfig": { "type": "object" },
+        "currentVersion": { "type": "integer" },
+        "contentMarkdown": { "type": "string", "maxLength": 100000 },
+        "structuredTables": { "type": "array" },
+        "aiSummary": { "type": "string", "maxLength": 4000 },
+        "aiExtractedInfo": { "type": "string", "maxLength": 8000 },
+        "fileAttachment": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "ownerId", "accessLevel", "allowedUids", "docType", "sourceType", "currentVersion", "contentMarkdown", "createdAt", "updatedAt"]
+    },
+    "DocumentVersion": {
+      "title": "DocumentVersion",
+      "description": "Bản ghi lịch sử phiên bản tài liệu để so sánh khác biệt và khôi phục",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "contentMarkdown": { "type": "string", "maxLength": 100000 },
+        "structuredTables": { "type": "array" },
+        "changeInstruction": { "type": "string", "maxLength": 1000 },
+        "editorType": { "type": "string", "enum": ["user", "ai_assisted"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "ownerId", "versionNumber", "contentMarkdown", "editorType", "createdAt"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Báo cáo dự án đa nguồn tách bạch 4 lớp: thực tế, AI phân tích, đề xuất AI, chưa xác minh",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "periodType": { "type": "string", "enum": ["daily", "weekly", "monthly", "summary"] },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "factualData": { "type": "string", "maxLength": 30000 },
+        "aiAnalysis": { "type": "string", "maxLength": 20000 },
+        "aiRecommendations": { "type": "string", "maxLength": 20000 },
+        "unverifiedItems": { "type": "string", "maxLength": 10000 },
+        "sourceRefs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberUids", "title", "periodType", "factualData", "aiAnalysis", "aiRecommendations", "unverifiedItems", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Nhật ký hoạt động chỉ-thêm của dự án",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actionType": { "type": "string", "maxLength": 64 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetTitle": { "type": "string", "maxLength": 240 },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "actorId", "actorName", "actionType", "targetType", "targetTitle", "memberUids", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Thông báo và nhắc hạn công việc theo người dùng",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["deadline_soon", "overdue", "task_assigned", "milestone", "system"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "targetTab": { "type": "string", "maxLength": 64 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "message", "isRead", "createdAt"]
+    },
+    "AiConversation": {
+      "title": "AiConversation",
+      "description": "Lịch sử hội thoại với Trợ lý AI Trung tâm kèm nguồn trích dẫn",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "messages", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Hồ sơ cá nhân và cài đặt riêng tư của từng người dùng"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Danh sách dự án và thông tin thành viên phân quyền"
+    },
+    "/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/Milestone" },
+      "description": "Các giai đoạn trong lộ trình phát triển dự án"
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Danh sách nhiệm vụ thuộc dự án"
+    },
+    "/smartNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/SmartNote" },
+      "description": "Trung tâm Ghi chú Thông minh — ghi chú tự do và đính kèm"
+    },
+    "/noteAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/NoteAnalysis" },
+      "description": "Kết quả AI phân tích 8 nhóm thông tin từ Smart Notes"
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/DocumentRecord" },
+      "description": "Kho tài liệu tập trung và tài liệu chuyển đổi từ Smart Notes"
+    },
+    "/documents/{docId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/DocumentVersion" },
+      "description": "Lịch sử phiên bản từng tài liệu phục vụ so sánh và khôi phục"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "Báo cáo định kỳ đa nguồn phân tách 4 lớp thông tin"
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Nhật ký hoạt động dự án"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Thông báo và cảnh báo thời hạn theo người dùng"
+    },
+    "/aiConversations/{convId}": {
+      "schema": { "$ref": "#/entities/AiConversation" },
+      "description": "Hội thoại Trợ lý AI Trung tâm"
+    }
+  }
+}
